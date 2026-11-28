@@ -46,6 +46,8 @@ import { useReadAloud } from './useReadAloud'
 import { nextPinAt, mergeLiveSectionPins, type QuickPin } from './journalPins'
 import { capitalizeSelection } from './journalCapitalize'
 import { PinIcon } from './PinIcon'
+import { withBlockCollapsed } from './journalCollapse'
+import { usePersistCollapsed } from './useCollapsePersist'
 import { buildQueue } from './readAloud'
 import { ReadAloudController } from './ReadAloudController'
 import { hasEscapeLayer, useEscapeLayer } from './escapeLayers'
@@ -2575,6 +2577,7 @@ export function JournalEditorContent({
   const [dlg, setDlg] = useState<PlannerDialog | null>(null)
   const [plannerMenu, setPlannerMenu] = useState<{ top: number; left: number } | null>(null)
   // v1.364 — the Pinned list as the hamburger shows it: stored pins, with THIS document's sections taken live from the editor (a pin you just made shows at once)
+  const persistCollapsed = usePersistCollapsed(docKey, dateKey)
   const livePins = useMemo(() => (docKey ? mergeLiveSectionPins(quickPins, docKey, blocks) : quickPins), [quickPins, docKey, blocks])
   const [selection, setSelection] = useState<{ action: PlannerSelectAction; ids: Set<string> } | null>(null)
   const selectionRef = useRef(false)   // mirrors `selection !== null` for the Escape handler (kept in step by startSelection / endSelection)
@@ -3191,6 +3194,18 @@ export function JournalEditorContent({
     pushHistory(true)
   }
 
+  // v1.366 — expand / collapse is remembered silently: the in-memory block changes, ONLY that flag is written to the stored document, and the unsaved-changes baseline
+  // learns it too (so "Exit Without Saving" keeps it). It never marks the document dirty, schedules a save, or touches unsaved content edits.
+  function setBlockCollapsed(id: string, collapsed: boolean) {
+    const cur = blocksRef.current.find(b => b.id === id)
+    if (!cur || (cur.collapsed === true) === collapsed) return
+    const next = blocksRef.current.map(b => (b.id === id ? { ...b, collapsed } : b))
+    blocksRef.current = next
+    setBlocks(next)
+    savedDocRef.current = withBlockCollapsed(savedDocRef.current, id, collapsed)
+    persistCollapsed(id, collapsed)
+  }
+
   function setBlockWidth(id: string, width: number) {
     const next = blocksRef.current.map(b => b.id === id ? { ...b, width } : b)
     blocksRef.current = next
@@ -3266,7 +3281,7 @@ export function JournalEditorContent({
   function focusPinnedSection(blockId: string) {
     const b = blocksRef.current.find(x => x.id === blockId)
     if (!b) return
-    if (b.collapsed) updateBlock(blockId, { collapsed: false })
+    if (b.collapsed) setBlockCollapsed(blockId, false)
     window.setTimeout(() => {
       const el = blockListRef.current?.querySelector(`[data-block-id="${blockId}"]`) as HTMLElement | null
       el?.scrollIntoView({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
@@ -5334,7 +5349,7 @@ ${indentCss('.xp-j-prose')}
                               ? (name) => updateBlock(block.id, { name })
                               : undefined}
                             onCollapseToggle={block.type === 'section'
-                              ? () => updateBlock(block.id, { collapsed: !block.collapsed })
+                              ? () => setBlockCollapsed(block.id, !block.collapsed)
                               : undefined}
                             onPasteImage={block.type === 'section'
                               ? (file) => handlePasteImageIntoSection(block.id, file)
@@ -5378,7 +5393,7 @@ ${indentCss('.xp-j-prose')}
                             onDelete={() => deleteBlock(block.id)}
                             onDuplicate={() => duplicateImageBlock(block.id)}
                             onTransfer={() => setTransferImageId(block.id)}
-                            onCollapseToggle={() => updateBlock(block.id, { collapsed: !block.collapsed })}
+                            onCollapseToggle={() => setBlockCollapsed(block.id, !block.collapsed)}
                             onBeginDrag={e => startImagePressDrag(block.id, e)}
                             wasJustDragged={() => {
                               if (!suppressImageClickRef.current) return false

@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useEditor, EditorContent } from '@tiptap/react'
 import type { Editor } from '@tiptap/react'
@@ -43,6 +43,9 @@ import { mergeProblems, mergeContents } from './plannerMerge'
 import { useEmailShare } from './useEmailShare'
 import { sectionToEmail, combineSectionsEmail } from './emailShare'
 import { useReadAloud } from './useReadAloud'
+import { nextPinAt, mergeLiveSectionPins, type QuickPin } from './journalPins'
+import { capitalizeSelection } from './journalCapitalize'
+import { PinIcon } from './PinIcon'
 import { buildQueue } from './readAloud'
 import { ReadAloudController } from './ReadAloudController'
 import { hasEscapeLayer, useEscapeLayer } from './escapeLayers'
@@ -1277,6 +1280,9 @@ const JournalTextBlock = React.memo(function JournalTextBlock({
                         🔊 Read Aloud
                       </button>
                     )}
+                    <button data-testid="section-pin" onClick={() => { onUpdateBlock?.(block.quickPinAt ? { quickPinAt: undefined } : { quickPinAt: PIN_NOW, important: true }); setMenuOpen(false) }} style={{ ...menuItemStyle(isDark), display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <PinIcon size={13} />{block.quickPinAt ? 'Unpin Section' : 'Pin Section'}
+                    </button>
                     <button onClick={() => { setShowTableV2Notice(true); setMenuOpen(false) }} style={menuItemStyle(isDark)}>
                       ▦ Add Table
                     </button>
@@ -1937,6 +1943,12 @@ function FloatingFormatter({ editor, rect: selRect }: { editor: Editor | null; r
         onMouseDown={e => { e.preventDefault(); editor.chain().focus().toggleUnderline().run() }}
       >U</button>
 
+      {/* C — v1.364: Capitalize Text. Converts the selected characters themselves to upper case (marks, colours, links, lists untouched); one undoable step. */}
+      <button type="button" data-testid="fmt-capitalize" aria-label="Capitalize Text" title="Capitalize Text"
+        style={{ ...fBtn(false), minWidth: 26, textAlign: 'center' }}
+        onMouseDown={e => { e.preventDefault(); capitalizeSelection(editor) }}
+      >C</button>
+
       {divider}
 
       {/* Text Color — A with color dot beneath */}
@@ -2359,6 +2371,10 @@ function ResizeHandles({ onResizeStart }: {
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
+const NO_PINS: QuickPin[] = []
+/** Sentinel a section menu sends for "pin now" — replaced by a stamp that is later than every existing pin (see updateBlock). */
+const PIN_NOW = -1
+
 interface JournalEditorContentProps {
   dateKey: string
   rawContent: string
@@ -2385,6 +2401,14 @@ interface JournalEditorContentProps {
   isNote?: boolean
   onCreateNew?: () => void       // header menu: a new independent document on the current day
   onCreateNote?: () => void      // header menu: a new single-section Note
+  // v1.364 — Pinned quick access (the list itself is derived from the stored documents by the workspace; the open document's own section pins are merged in live)
+  quickPins?: QuickPin[]
+  docKey?: string                          // this document's Library key (date key, or x:<id>)
+  docQuickPinned?: boolean                 // is THIS whole entry / Note pinned
+  onToggleDocQuickPin?: () => void
+  onOpenQuickPin?: (pin: QuickPin) => void // open another pinned document (called only after the unsaved-changes guard)
+  scrollTarget?: { blockId: string; seq: number } | null   // a pinned section to bring into view after a pin opened this document
+  onScrollTargetDone?: () => void
   // Legacy props — accepted for backward compat; attachments now live as inline blocks
   attachments?: TaskAttachment[]
   onAttachmentsChange?: (atts: TaskAttachment[]) => void
@@ -2399,6 +2423,7 @@ export function JournalEditorContent({
   onJournalCalendar, onLibrary, onEditor,
   onDirtyChange, closeIntent, flushRef, maximized = false, onToggleMaximize, labelOptions = NO_LABELS,
   isNote = false, onCreateNew, onCreateNote,
+  quickPins = NO_PINS, docKey, docQuickPinned = false, onToggleDocQuickPin, onOpenQuickPin, scrollTarget = null, onScrollTargetDone,
 }: JournalEditorContentProps) {
 
   // ── App context (for Task Manager integration) ───────────────────────────────
@@ -2548,6 +2573,8 @@ export function JournalEditorContent({
   type PlannerDialog = { kind: 'label'; ids: string[] } | { kind: 'merge'; ids: string[]; destId: string } | { kind: 'notice'; title: string; message: string[] }
   const [dlg, setDlg] = useState<PlannerDialog | null>(null)
   const [plannerMenu, setPlannerMenu] = useState<{ top: number; left: number } | null>(null)
+  // v1.364 — the Pinned list as the hamburger shows it: stored pins, with THIS document's sections taken live from the editor (a pin you just made shows at once)
+  const livePins = useMemo(() => (docKey ? mergeLiveSectionPins(quickPins, docKey, blocks) : quickPins), [quickPins, docKey, blocks])
   const [selection, setSelection] = useState<{ action: PlannerSelectAction; ids: Set<string> } | null>(null)
   const selectionRef = useRef(false)   // mirrors `selection !== null` for the Escape handler (kept in step by startSelection / endSelection)
   const endSelection = () => { selectionRef.current = false; setSelection(null) }
@@ -3037,6 +3064,7 @@ export function JournalEditorContent({
     // v1.348: the copy's checklist items are new items — they carry no Task Manager link (so no false "Sent" badge); the Important flag is kept
     const copy: JournalBlock = { ...stripBlockTaskLinks(original, liveContent), id: mkId(), createdAt: ts, updatedAt: ts }
     delete copy.displayAt   // v1.349: a duplicate is a new section: its own creation time, not the original's custom stamp
+    delete copy.quickPinAt   // v1.364: a pin belongs to ONE section — a copy starts unpinned
     contentMapRef.current.set(copy.id, copy.content ?? '')
     insertBlock(copy, idx)
   }
@@ -3072,6 +3100,7 @@ export function JournalEditorContent({
     if (mode === 'copy') {
       const copy: JournalBlock = { ...stripBlockTaskLinks(block, liveContent), id: mkId(), createdAt: ts, updatedAt: ts }   // v1.348: a copy is new content — no inherited Sent badges
       delete copy.displayAt   // v1.349: a copy is a new section (see duplicateBlock)
+      delete copy.quickPinAt   // v1.364: a pin belongs to ONE section — a copy starts unpinned
       appendBlockToDay(destKey, copy)
       setToast(`Section copied to ${destLabel} ✓`)
     } else {
@@ -3231,6 +3260,35 @@ export function JournalEditorContent({
   }
 
   pushHistoryRef.current = pushHistory
+
+  // v1.364 — bring a pinned section into view: expand it if it is collapsed (so its contents are immediately usable), then scroll to it
+  function focusPinnedSection(blockId: string) {
+    const b = blocksRef.current.find(x => x.id === blockId)
+    if (!b) return
+    if (b.collapsed) updateBlock(blockId, { collapsed: false })
+    window.setTimeout(() => {
+      const el = blockListRef.current?.querySelector(`[data-block-id="${blockId}"]`) as HTMLElement | null
+      el?.scrollIntoView({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    }, 80)
+  }
+  function openQuickPin(pin: QuickPin) {
+    if (docKey && pin.key === docKey) { if (pin.blockId) focusPinnedSection(pin.blockId); return }   // already open: just go to the section
+    guardedNavigate(() => onOpenQuickPin?.(pin))                                                    // another document: through the unsaved-changes guard
+  }
+  useEffect(() => {
+    if (!scrollTarget) return
+    // the pinned document may still be loading its sections (opening a pin on another date): look a few times before giving up
+    let tries = 0, tm = 0
+    const tick = () => {
+      if (blocksRef.current.some(b => b.id === scrollTarget.blockId)) { focusPinnedSection(scrollTarget.blockId); onScrollTargetDone?.() }
+      else if (++tries < 15) tm = window.setTimeout(tick, 120)
+      else onScrollTargetDone?.()
+    }
+    tm = window.setTimeout(tick, 120)
+    return () => window.clearTimeout(tm)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrollTarget?.seq])
+
 
   // 8-direction drag-to-resize — handles width %, height px, and aspect-constrained corners
   function startBlockResize(blockId: string, dir: ResizeDir, e: React.MouseEvent) {
@@ -4449,6 +4507,8 @@ export function JournalEditorContent({
           onMindMap={() => setDrawState({ insertAt: blocks.length - 1, editingBlock: null })}
           onCreateNew={() => guardedNavigate(() => onCreateNew?.())}
           onCreateNote={() => guardedNavigate(() => onCreateNote?.())}
+          pins={livePins}
+          onOpenPin={openQuickPin}
         />
 
         {/* Left: back — mobile only (bottom nav handles close on mobile; hidden on desktop/tablet) */}
@@ -5118,6 +5178,10 @@ ${indentCss('.xp-j-prose')}
                   style={{ display: 'flex', alignItems: 'center', gap: 9, width: '100%', padding: '12px 14px', background: 'transparent', border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 500, textAlign: 'left', color: isDark ? 'rgba(255,255,255,0.85)' : 'rgba(0,0,0,0.75)' }}>
                   <span aria-hidden="true">🔊</span>Read All Sections
                 </button>
+                {!!onToggleDocQuickPin && (<button role="menuitem" data-testid="planner-menu-pin" onClick={e => { e.stopPropagation(); setPlannerMenu(null); onToggleDocQuickPin?.() }}
+                  style={{ display: 'flex', alignItems: 'center', gap: 9, width: '100%', padding: '12px 14px', background: 'transparent', border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 500, textAlign: 'left', color: isDark ? 'rgba(255,255,255,0.85)' : 'rgba(0,0,0,0.75)' }}>
+                  <PinIcon size={14} />{docQuickPinned ? (isNote ? 'Unpin Note' : 'Unpin Section') : (isNote ? 'Pin Note' : 'Pin Section')}
+                </button>)}
               </div>
             )}
             {plannerMenu && <div onClick={e => { e.stopPropagation(); setPlannerMenu(null) }} style={{ position: 'fixed', inset: 0, zIndex: 8999 }} />}
@@ -5275,7 +5339,7 @@ ${indentCss('.xp-j-prose')}
                               ? () => handleMergeSection(block.id)
                               : undefined}
                             onUpdateBlock={block.type === 'section'
-                              ? (updates) => updateBlock(block.id, updates)
+                              ? (updates) => updateBlock(block.id, updates.quickPinAt === PIN_NOW ? { ...updates, quickPinAt: nextPinAt(livePins) } : updates)   // v1.364: a new pin goes to the bottom of the Pinned list
                               : undefined}
                             onCellResizeStart={block.type === 'section'
                               ? (which, dir, e) => startCellResize(block.id, which, dir, e)

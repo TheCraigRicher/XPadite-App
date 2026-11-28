@@ -63,7 +63,7 @@ export function extractFirstLine(tiptapJson: string | undefined): string {
 // The Planner editor owns a document's CONTENT (blocks, title, timer sessions). The Library owns its ORGANISATION (labelIds, folderId).
 // The editor's serializer never knew about the organisation fields, so every autosave used to drop them. `mergeDocMeta` re-attaches whatever the
 // stored document currently says — so an autosave can never erase a label or a folder — and the editor can stay unaware of them.
-const META_KEYS = ['labelIds', 'folderId', 'pinned'] as const
+const META_KEYS = ['labelIds', 'folderId', 'pinned', 'quickPinAt'] as const
 
 export function mergeDocMeta(incomingRaw: string, storedRaw: string | null | undefined): string {
   const inc = parseObj(incomingRaw)

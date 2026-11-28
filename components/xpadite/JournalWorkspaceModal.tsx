@@ -7,8 +7,9 @@ import { useApp } from './AppContext'
 import { parseJournalDoc, mkId } from './journalUtils'
 import type { JournalDoc } from './types'
 import {
-  buildLibraryEntries, extractFirstLine, extraIdOf, isExtraKey, mergeDocMeta, docsToUnfile, type LibEntry,
+  buildLibraryEntries, extractFirstLine, extraIdOf, extraKey, isExtraKey, mergeDocMeta, docsToUnfile, type LibEntry,
 } from './journalDocs'
+import { useQuickPins } from './useQuickPins'
 import { NotesLibrary, MoveToFolderDialog, DragTray, DeleteFolderDialog, DeleteSelectionDialog, NamePrompt, useFinePointer, folderSelKey, type DragProps } from './LibraryNotesFolders'
 import { exportToTxt, exportToPdf, exportToDocx, makeFilename, type ExportEntry } from './journalExport'
 import { ColorPickerModal } from './ColorPickerModal'
@@ -1455,6 +1456,11 @@ export function JournalWorkspaceModal({ onClose, mobileNavSpace, onDirtyChange, 
   // bound to ONE document id (a pending autosave of document A can never land in document B) and stable, so the editor's memoised blocks stay memoised
   const extraPersist = useMemo(() => (activeExtraId ? persistExtra(activeExtraId) : null), [activeExtraId, persistExtra])
 
+  // ── v1.364 — Pinned quick access (entry / section / Note): derived from the stored documents; see journalPins.ts / useQuickPins.ts ──
+  const { pinnedDocKeys: quickPinnedDocKeys, toggleQuickPin, editorProps: quickPinEditorProps } = useQuickPins({
+    calData, extraDocs: extraDocsList, rawOfKey, updateEntryDoc, openDocument: doOpenEditor, openKey: activeDocId ? extraKey(activeDocId) : editorDate, notify: setToast,
+  })
+
   function navigateDay(delta: number) {
     const key = shiftDay(editorDate, delta)
     setActiveDocId(null)
@@ -2752,6 +2758,7 @@ export function JournalWorkspaceModal({ onClose, mobileNavSpace, onDirtyChange, 
           onOpenFolder={setOpenFolderId} onOpen={doOpenEditor}
           onRename={(key, title) => updateEntryDoc(key, doc => { const u = { ...doc }; if (title.trim()) u.title = title.trim(); else delete u.title; return u })}
           onDelete={key => setDeleteConfirmKeys([key])} onMove={key => setMoveKeys([key])} onUnfile={key => moveDocs([key], null)} onTogglePin={togglePin} onEmail={emailEntry}
+          quickPinned={quickPinnedDocKeys} onToggleQuickPin={toggleQuickPin}
           onRenameFolder={(id, name) => { const f = journalFolders.find(x => x.id === id); if (f) updateJournalFolder({ ...f, name }) }} onDeleteFolder={id => setDeleteFolderId(id)}
           onDropOnFolder={(key, fid) => onDropOnFolder(key, fid)} dragProps={dragProps} footer={openFolderId ? dragFooter(openFolderId, 14, 18) : null}
         />
@@ -3150,6 +3157,7 @@ export function JournalWorkspaceModal({ onClose, mobileNavSpace, onDirtyChange, 
       isNote={activeExtra?.kind === 'note'}
       onCreateNew={() => createExtra('doc')}
       onCreateNote={() => createExtra('note')}
+      {...quickPinEditorProps}
       onContentChange={() => {/* child owns all persistence via onPersist */}}
       onPersist={activeExtra && extraPersist ? extraPersist : persistEntry}
       onNavigateDay={navigateDay}

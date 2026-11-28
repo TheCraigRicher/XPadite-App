@@ -120,6 +120,7 @@ export interface JournalBlock {
   height?: number       // explicit height in px; undefined = auto (natural image height)
   collapsed?: boolean   // section body hidden (presentational only); undefined/false = expanded
   important?: boolean   // v1.348: section marked important (a small star beside the title); undefined/false = not marked
+  quickPinAt?: number   // v1.364: epoch ms this section was pinned to the Planner's Pinned list (absent = not pinned); the list order is this number
   // v1.349: `createdAt` is the section's immutable creation time (set once, never rewritten by edits/saves/syncs). `displayAt` is an OPTIONAL user-chosen
   // value for the bottom-right stamp; when absent the stamp shows createdAt. Clearing displayAt ("Use original") restores the creation time.
   displayAt?: number
@@ -168,6 +169,7 @@ export interface JournalDoc {
   labelIds?: string[]      // assigned category/label ids (built-in + custom); a doc may have several
   folderId?: string | null // the one folder this doc is organized into; null/undefined = unfiled
   pinned?: boolean         // v1.349: pinned to the top of its Library view (metadata like labelIds/folderId; absent = not pinned)
+  quickPinAt?: number      // v1.364: epoch ms this whole entry / Note was pinned to the Planner's Pinned list (absent = not pinned) — NOT the same as `pinned`
 }
 
 // ─── Library organization: Categories/Labels vs Folders ───────────────────────

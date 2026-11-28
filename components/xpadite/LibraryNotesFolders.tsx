@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { JournalFolder } from './types'
 import type { LibEntry } from './journalDocs'
+import { PinIcon } from './PinIcon'
 
 export interface DragProps {
   draggable?: true
@@ -59,7 +60,7 @@ function Check({ isDark, checked }: { isDark: boolean; checked: boolean }) {
 }
 
 // ─── ⋮ menu (viewport-clamped popover, closes on outside tap) ─────────────────
-export interface MenuItem { label: string; icon: string; onClick: () => void; danger?: boolean; testId?: string }
+export interface MenuItem { label: string; icon: React.ReactNode; onClick: () => void; danger?: boolean; testId?: string }
 
 function KebabMenu({ isDark, items, label }: { isDark: boolean; items: MenuItem[]; label: string }) {
   const t = useTheme(isDark)
@@ -271,7 +272,7 @@ const Unavailable = ({ isDark }: { isDark: boolean }) => (
  * the folder, but never movable INTO one). No nesting: a folder can not contain folders. No "+ Create Note" / "back to Library" controls here — Notes are
  * created from the Planner menu, and the Library tabs are how you return to your documents.
  */
-export function NotesLibrary({ isDark, folders, notes, filedDocs, openFolderId, unavailable, selectMode = false, selected, onToggle, onOpenFolder, onOpen, onRename, onDelete, onMove, onUnfile, onTogglePin, onEmail, onRenameFolder, onDeleteFolder, onDropOnFolder, dragProps, footer }: {
+export function NotesLibrary({ isDark, folders, notes, filedDocs, openFolderId, unavailable, selectMode = false, selected, onToggle, onOpenFolder, onOpen, onRename, onDelete, onMove, onUnfile, onTogglePin, onEmail, quickPinned, onToggleQuickPin, onRenameFolder, onDeleteFolder, onDropOnFolder, dragProps, footer }: {
   isDark: boolean; folders: JournalFolder[]; notes: LibEntry[]; filedDocs: LibEntry[]; openFolderId: string | null; unavailable: boolean
   /** v1.333 selection mode (Delete Selected): Notes and folders toggle instead of opening; Planner documents in a folder are not eligible */
   selectMode?: boolean; selected?: Set<string>; onToggle?: (key: string) => void
@@ -279,6 +280,8 @@ export function NotesLibrary({ isDark, folders, notes, filedDocs, openFolderId, 
   onRename: (key: string, title: string) => void; onDelete: (key: string) => void; onMove: (key: string) => void; onUnfile: (key: string) => void
   /** v1.349: Pin to Top / Unpin and Send via Email (both act on the document's own metadata / read it; neither changes content) */
   onTogglePin: (key: string) => void; onEmail: (key: string) => void
+  /** v1.364: Pin Note / Unpin Note — the Planner's Pinned quick-access list (separate from Pin to Top) */
+  quickPinned?: Set<string>; onToggleQuickPin?: (key: string) => void
   onRenameFolder: (id: string, name: string) => void; onDeleteFolder: (id: string) => void
   onDropOnFolder: (key: string, folderId: string) => void; dragProps: (key: string) => DragProps; footer?: React.ReactNode
 }) {
@@ -292,6 +295,7 @@ export function NotesLibrary({ isDark, folders, notes, filedDocs, openFolderId, 
   const noteMenu = (n: LibEntry, inFolder: boolean): MenuItem[] => [
     { label: 'Rename', icon: '✏️', onClick: () => setRenaming(n.key), testId: 'note-rename' },
     { label: n.pinned ? 'Unpin' : 'Pin to Top', icon: '📌', onClick: () => onTogglePin(n.key), testId: 'note-pin' },
+    ...(onToggleQuickPin ? [{ label: quickPinned?.has(n.key) ? 'Unpin Note' : 'Pin Note', icon: <PinIcon size={13} />, onClick: () => onToggleQuickPin(n.key), testId: 'note-quickpin' }] : []),
     { label: 'Send via Email', icon: '✉️', onClick: () => onEmail(n.key), testId: 'note-email' },
     { label: 'Move to Folder', icon: '📁', onClick: () => onMove(n.key), testId: 'note-move' },
     ...(inFolder ? [{ label: 'Remove from folder', icon: '↩︎', onClick: () => onUnfile(n.key), testId: 'item-unfile' }] : []),

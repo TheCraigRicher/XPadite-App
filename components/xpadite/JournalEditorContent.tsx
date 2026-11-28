@@ -2407,6 +2407,7 @@ interface JournalEditorContentProps {
   docQuickPinned?: boolean                 // is THIS whole entry / Note pinned
   onToggleDocQuickPin?: () => void
   onOpenQuickPin?: (pin: QuickPin) => void // open another pinned document (called only after the unsaved-changes guard)
+  onUnpinQuickPin?: (pin: QuickPin) => void // v1.365: unpin one item from the hamburger's Pinned list (entry / Note / a section of ANOTHER document)
   scrollTarget?: { blockId: string; seq: number } | null   // a pinned section to bring into view after a pin opened this document
   onScrollTargetDone?: () => void
   // Legacy props — accepted for backward compat; attachments now live as inline blocks
@@ -2423,7 +2424,7 @@ export function JournalEditorContent({
   onJournalCalendar, onLibrary, onEditor,
   onDirtyChange, closeIntent, flushRef, maximized = false, onToggleMaximize, labelOptions = NO_LABELS,
   isNote = false, onCreateNew, onCreateNote,
-  quickPins = NO_PINS, docKey, docQuickPinned = false, onToggleDocQuickPin, onOpenQuickPin, scrollTarget = null, onScrollTargetDone,
+  quickPins = NO_PINS, docKey, docQuickPinned = false, onToggleDocQuickPin, onOpenQuickPin, onUnpinQuickPin, scrollTarget = null, onScrollTargetDone,
 }: JournalEditorContentProps) {
 
   // ── App context (for Task Manager integration) ───────────────────────────────
@@ -3270,6 +3271,11 @@ export function JournalEditorContent({
       const el = blockListRef.current?.querySelector(`[data-block-id="${blockId}"]`) as HTMLElement | null
       el?.scrollIntoView({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
     }, 80)
+  }
+  // v1.365: the pin icon in the Pinned list. A section of the OPEN document goes through the editor's own section handler (same as its ⋮ menu); everything else through the workspace's.
+  function unpinQuickPin(pin: QuickPin) {
+    if (pin.kind === 'section' && pin.blockId && docKey && pin.key === docKey) updateBlock(pin.blockId, { quickPinAt: undefined })
+    else onUnpinQuickPin?.(pin)
   }
   function openQuickPin(pin: QuickPin) {
     if (docKey && pin.key === docKey) { if (pin.blockId) focusPinnedSection(pin.blockId); return }   // already open: just go to the section
@@ -4509,6 +4515,7 @@ export function JournalEditorContent({
           onCreateNote={() => guardedNavigate(() => onCreateNote?.())}
           pins={livePins}
           onOpenPin={openQuickPin}
+          onUnpinPin={unpinQuickPin}
         />
 
         {/* Left: back — mobile only (bottom nav handles close on mobile; hidden on desktop/tablet) */}

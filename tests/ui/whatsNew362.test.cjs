@@ -12,17 +12,19 @@ fs.writeFileSync(path.join(OUT, 'whatsNewData.js'), ts.transpileModule(read('com
 const D = require(path.join(OUT, 'whatsNewData.js'))
 
 test('nine What\'s New entries in the specified order, unique ids, every title and description present', () => {
-  assert.equal(D.WHATS_NEW_ENTRIES.length, 9)
-  assert.deepEqual(D.WHATS_NEW_ENTRIES.map(e => e.title), [
+  assert.equal(D.WHATS_NEW_ENTRIES.length, 11)
+  assert.deepEqual(D.WHATS_NEW_ENTRIES.slice(0, 9).map(e => e.title), [
     'Task Manager — Deadline Reminders', 'My Schedule — Expanded Categories', 'My Schedule — Copy & Paste', 'Planner / Journal — Read Aloud', 'My Schedule — Persistent Alarms',
     'Planner / Journal — Indent & Outdent', 'Planner / Journal — Additional Section Colors', 'Planner / Journal — Editable Timestamps', 'Task Manager & My Schedule — Deadline Sync'])
-  assert.equal(new Set(D.WHATS_NEW_ENTRIES.map(e => e.id)).size, 9)
+  assert.deepEqual(D.WHATS_NEW_ENTRIES.slice(9).map(e => e.title), ['Planner / Journal — Capitalize Text', 'Planner / Journal & Notes — Pinned Quick Access'])
+  assert.deepEqual([...new Set(D.WHATS_NEW_ENTRIES.map(e => e.date))], ['2026-11-27', '2026-11-28']); assert.equal(D.formatLongDate('2026-11-28'), 'November 28, 2026')
+  assert.equal(new Set(D.WHATS_NEW_ENTRIES.map(e => e.id)).size, 11)
   assert.ok(D.WHATS_NEW_ENTRIES.every(e => e.title.trim() && e.description.trim().length > 40))
   assert.match(D.WHATS_NEW_ENTRIES[0].description, /Yes or No/); assert.match(D.WHATS_NEW_ENTRIES[4].description, /five minutes/)
 })
 
 test('last-updated date formats as "Nov 27, 2026" regardless of timezone; bad input is passed through', () => {
-  assert.equal(D.WHATS_NEW_LAST_UPDATED, '2026-11-27'); assert.equal(D.formatLastUpdated(D.WHATS_NEW_LAST_UPDATED), 'Nov 27, 2026')
+  assert.equal(D.WHATS_NEW_LAST_UPDATED, '2026-11-28'); assert.equal(D.formatLastUpdated(D.WHATS_NEW_LAST_UPDATED), 'Nov 28, 2026')
   assert.equal(D.formatLastUpdated('2027-01-05'), 'Jan 5, 2027'); assert.equal(D.formatLastUpdated('soon'), 'soon')
 })
 

@@ -1,9 +1,9 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { useApp } from './AppContext'
 import { useLockBodyScroll } from './useLockBodyScroll'
-import { COMING_SOON_ENTRIES, WHATS_NEW_ENTRIES, WHATS_NEW_LAST_UPDATED, formatLastUpdated } from './whatsNewData'
+import { COMING_SOON_ENTRIES, WHATS_NEW_ENTRIES, WHATS_NEW_LAST_UPDATED, formatLastUpdated, formatLongDate } from './whatsNewData'
 import type { ComingSoonEntry, WhatsNewEntry } from './whatsNewData'
 
 // Content lives in whatsNewData.ts (one centralized file; newest entry first, numbered automatically).
@@ -26,6 +26,18 @@ function ReleaseRow({ entry, n, first, isDark }: { entry: WhatsNewEntry; n: numb
         <p data-testid="wn-title" style={{ fontSize: 13.5, fontWeight: 700, lineHeight: 1.35, color: isDark ? 'rgba(255,255,255,0.92)' : '#2a1f4d', overflowWrap: 'anywhere' }}>{entry.title}</p>
         <p data-testid="wn-desc" style={{ fontSize: 12.5, lineHeight: 1.5, marginTop: 3, color: isDark ? 'rgba(255,255,255,0.58)' : '#5b5472', overflowWrap: 'anywhere' }}>{entry.description}</p>
       </div>
+    </li>
+  )
+}
+
+// A quiet divider between release days: a line, the date centred, a line. The lines shrink first; the date never wraps, so it holds from 360px phones to desktop.
+function DayDivider({ date, isDark }: { date: string; isDark: boolean }) {
+  const line = isDark ? 'rgba(255,255,255,0.16)' : 'rgba(124,58,237,0.24)'
+  return (
+    <li data-testid="wn-day-divider" role="separator" aria-label={formatLongDate(date)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0 2px', minWidth: 0 }}>
+      <span aria-hidden="true" style={{ flex: '1 1 0', minWidth: 8, height: 1, background: line }} />
+      <span style={{ flex: '0 0 auto', fontSize: 11.5, fontWeight: 700, whiteSpace: 'nowrap', color: isDark ? '#c4b5fd' : '#6d5bb0' }}>{formatLongDate(date)}</span>
+      <span aria-hidden="true" style={{ flex: '1 1 0', minWidth: 8, height: 1, background: line }} />
     </li>
   )
 }
@@ -286,7 +298,15 @@ export function WhatsNewModal({ onClose }: { onClose: () => void }) {
               {tab === 'new' ? (
                 WHATS_NEW_ENTRIES.length === 0 ? <EmptyState isDark={isDark} /> : (
                   <ol data-testid="wn-list" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-                    {WHATS_NEW_ENTRIES.map((e, i) => <ReleaseRow key={e.id} entry={e} n={i + 1} first={i === 0} isDark={isDark} />)}
+                    {WHATS_NEW_ENTRIES.map((e, i) => {
+                      const newDay = i > 0 && !!e.date && e.date !== WHATS_NEW_ENTRIES[i - 1].date
+                      return (
+                        <Fragment key={e.id}>
+                          {newDay && <DayDivider date={e.date!} isDark={isDark} />}
+                          <ReleaseRow entry={e} n={i + 1} first={i === 0 || newDay} isDark={isDark} />
+                        </Fragment>
+                      )
+                    })}
                   </ol>
                 )
               ) : COMING_SOON_ENTRIES.length === 0 ? <EmptyState isDark={isDark} /> : (
